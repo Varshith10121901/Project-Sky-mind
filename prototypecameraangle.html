@@ -1,0 +1,1681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no" />
+  <title>SkyMind Cinematic Drone Sim — Daylight + 3 Camera Modes</title>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    :root{
+      --hud-accent:#1557ff;
+      --hud-bg: rgba(255,255,255,0.88);
+      --hud-ink:#111827;
+      --hud-muted: rgba(17,24,39,0.55);
+      --hud-line: rgba(17,24,39,0.12);
+      --alert:#e11d48;
+      --ok:#16a34a;
+    }
+
+    body{
+      margin:0; overflow:hidden;
+      background:#dff3ff;
+      font-family: "Segoe UI","Roboto",system-ui,-apple-system,sans-serif;
+      user-select:none;
+    }
+
+    /* Loader */
+    #loader{
+      position:fixed; inset:0; z-index:999;
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      background: radial-gradient(circle at 20% 10%, #ffffff 0%, #e6f6ff 35%, #d7ecff 100%);
+      transition: opacity .8s ease;
+    }
+    .loader-title{
+      font-weight:900;
+      letter-spacing:4px;
+      text-transform:uppercase;
+      font-size:26px;
+      color:#0b1b3a;
+    }
+    .loader-sub{
+      margin-top:8px;
+      font-size:12px;
+      letter-spacing:2px;
+      color:#294b7a;
+      opacity:.85;
+    }
+    .loader-bar{
+      width:240px; height:3px; margin-top:18px;
+      background: rgba(0,0,0,0.12);
+      border-radius:99px;
+      overflow:hidden;
+    }
+    .loader-progress{
+      height:100%; width:100%;
+      transform-origin:left;
+      background: linear-gradient(90deg, var(--hud-accent), #00a6ff);
+      animation: load 2s ease-in-out;
+    }
+    @keyframes load{ 0%{transform:scaleX(0)} 100%{transform:scaleX(1)} }
+
+    /* UI */
+    #ui-layer{
+      position:absolute; inset:0;
+      pointer-events:none;
+      padding:22px;
+      display:flex;
+      flex-direction:column;
+      justify-content:space-between;
+      gap:12px;
+    }
+
+    .top-row{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:16px;
+    }
+
+    .brand{
+      display:flex; align-items:center; gap:12px;
+    }
+    .live-dot{
+      width:9px; height:9px; border-radius:50%;
+      background: var(--alert);
+      box-shadow: 0 0 10px rgba(225,29,72,.55);
+      animation:pulse 1.1s infinite;
+    }
+    @keyframes pulse{ 0%{opacity:1} 50%{opacity:.35} 100%{opacity:1} }
+
+    .brand-title{
+      font-size:18px;
+      font-weight:900;
+      letter-spacing:2px;
+      text-transform:uppercase;
+      color: var(--hud-ink);
+      text-shadow: 0 1px 8px rgba(255,255,255,.9);
+    }
+    .brand-sub{
+      font-weight:400;
+      opacity:.55;
+      margin-left:8px;
+      letter-spacing:1px;
+      text-transform: none;
+    }
+
+    .hint-pill{
+      padding:8px 12px;
+      border-radius:999px;
+      background: rgba(255,255,255,.72);
+      border: 1px solid rgba(0,0,0,.08);
+      color: rgba(17,24,39,.74);
+      font-size:11px;
+      letter-spacing:1px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.08);
+      backdrop-filter: blur(12px);
+      white-space:nowrap;
+    }
+
+    .mid-row{
+      display:flex;
+      justify-content:space-between;
+      align-items:flex-start;
+      gap:16px;
+    }
+
+    .panel{
+      pointer-events:none;
+      background: var(--hud-bg);
+      border: 1px solid var(--hud-line);
+      border-left: 3px solid var(--hud-accent);
+      box-shadow: 0 14px 40px rgba(0,0,0,.12);
+      backdrop-filter: blur(14px);
+      border-radius: 10px;
+      overflow:hidden;
+    }
+
+    .telemetry{
+      width: 300px;
+      transform: skewX(-4deg);
+      padding:14px 14px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    .row{
+      display:flex;
+      justify-content:space-between;
+      align-items:baseline;
+      margin: 7px 0;
+      font-size:13px;
+      color: rgba(17,24,39,.75);
+    }
+    .v{
+      color: var(--hud-ink);
+      font-weight:800;
+    }
+    .unit{
+      color: var(--hud-accent);
+      font-weight:800;
+      margin-left:4px;
+    }
+    .status{
+      margin-top:10px;
+      padding:10px;
+      border-radius:10px;
+      border: 1px solid rgba(0,0,0,.08);
+      background: rgba(0,0,0,.04);
+      color: var(--hud-ink);
+      font-weight:900;
+      letter-spacing:1px;
+      text-align:center;
+      font-size:13px;
+    }
+    .status.alert{
+      border-color: rgba(225,29,72,.35);
+      background: rgba(225,29,72,.10);
+      color: var(--alert);
+    }
+
+    .report{
+      width: 420px;
+      padding: 14px;
+      border-left: 3px solid rgba(0,0,0,.06);
+    }
+    .report-head{
+      display:flex; align-items:center; justify-content:space-between;
+      margin-bottom:10px;
+    }
+    .report-title{
+      font-weight:900;
+      letter-spacing:1.5px;
+      text-transform:uppercase;
+      color: var(--hud-ink);
+      font-size:12px;
+    }
+    .mode-badge{
+      font-size:11px;
+      letter-spacing:1px;
+      padding:6px 10px;
+      border-radius:999px;
+      border: 1px solid rgba(0,0,0,.10);
+      color: rgba(17,24,39,.78);
+      background: rgba(255,255,255,.70);
+    }
+    .report-grid{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size:12px;
+      color: rgba(17,24,39,.80);
+      margin-bottom: 10px;
+    }
+    .k{ color: rgba(17,24,39,.55); }
+    .ok{ color: var(--ok); font-weight:800; }
+    .warn{ color: var(--alert); font-weight:900; }
+
+    .log{
+      height: 160px;
+      border-radius: 10px;
+      border: 1px solid rgba(0,0,0,.08);
+      background: rgba(255,255,255,.55);
+      overflow:hidden;
+      display:flex;
+      flex-direction:column;
+    }
+    .log-head{
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(0,0,0,.07);
+      display:flex; align-items:center; justify-content:space-between;
+      font-size:11px;
+      letter-spacing:1px;
+      text-transform:uppercase;
+      color: rgba(17,24,39,.68);
+      background: rgba(0,0,0,.03);
+    }
+    .log-body{
+      padding: 8px 10px;
+      overflow:auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+      color: rgba(17,24,39,.84);
+      line-height: 1.35;
+    }
+    .log-line{
+      white-space:pre-wrap;
+      margin-bottom:6px;
+      border-left: 2px solid rgba(21,87,255,.25);
+      padding-left:8px;
+    }
+    .log-line.alert{
+      border-left-color: rgba(225,29,72,.45);
+    }
+
+    .footer{
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:12px;
+      color: rgba(17,24,39,.42);
+      font-size:11px;
+      letter-spacing:1px;
+      text-shadow: 0 1px 8px rgba(255,255,255,.8);
+    }
+    .footer strong{ color: rgba(17,24,39,.68); font-weight:800; }
+  </style>
+</head>
+
+<body>
+  <div id="loader">
+    <div class="loader-title">SKYMIND OS</div>
+    <div class="loader-sub">INITIALIZING SENSOR FUSION • CITY SIM • FPV PIPELINE</div>
+    <div class="loader-bar"><div class="loader-progress"></div></div>
+  </div>
+
+  <div id="ui-layer">
+    <div class="top-row">
+      <div class="brand">
+        <div class="live-dot"></div>
+        <div class="brand-title">SkyMind <span class="brand-sub">Autonomous</span></div>
+      </div>
+      <div class="hint-pill">Keys: <strong>1</strong>=City • <strong>2</strong>=Chase • <strong>3</strong>=FPV • Mouse: Orbit/Zoom (Mode 1)</div>
+    </div>
+
+    <div class="mid-row">
+      <div class="panel telemetry">
+        <div class="row"><span>ALTITUDE</span><span class="v"><span id="ui-alt">0.0</span><span class="unit">m</span></span></div>
+        <div class="row"><span>SPEED</span><span class="v"><span id="ui-spd">0.0</span><span class="unit">m/s</span></span></div>
+        <div class="row"><span>CAM MODE</span><span class="v" id="ui-cam">CITY</span></div>
+        <div class="row"><span>LIDAR MIN</span><span class="v"><span id="ui-lidar">--</span><span class="unit">m</span></span></div>
+        <div class="row"><span>OBSTACLE</span><span class="v" id="ui-obs">CLEAR</span></div>
+        <div class="status" id="ui-status">SYSTEM READY</div>
+      </div>
+
+      <div class="panel report">
+        <div class="report-head">
+          <div class="report-title">Realtime report</div>
+          <div class="mode-badge" id="ui-report-mode">MODE 1 • CITY OVERVIEW</div>
+        </div>
+
+        <div class="report-grid">
+          <div><span class="k">State:</span> <span id="r-state" class="ok">INITIALIZING</span></div>
+          <div><span class="k">Action:</span> <span id="r-action">Boot</span></div>
+
+          <div><span class="k">Pos:</span> <span id="r-pos">0,0,0</span></div>
+          <div><span class="k">Target:</span> <span id="r-tgt">0,0,0</span></div>
+
+          <div><span class="k">Yaw/P/R:</span> <span id="r-ypr">0/0/0</span></div>
+          <div><span class="k">Target d:</span> <span id="r-td">0.0m</span></div>
+
+          <div><span class="k">Obs d:</span> <span id="r-od">--</span></div>
+          <div><span class="k">Entities:</span> <span id="r-ent">Cars: 0 • Trees: 0 • Birds: 0</span></div>
+        </div>
+
+        <div class="log">
+          <div class="log-head">
+            <span>Event log</span>
+            <span id="r-clock">t+0.0s</span>
+          </div>
+          <div class="log-body" id="r-log"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div>DRAG • ZOOM • PAN (Mode 1)</div>
+      <div><strong>FPV</strong> shows internal feed + actions report.</div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
+    import { Sky } from 'three/addons/objects/Sky.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // CONFIG
+    // ─────────────────────────────────────────────────────────────────────────
+    const CONFIG = {
+      worldSize: 340,
+      cityRadius: 115,
+
+      shadowMapSize: 2048,
+      groundSegments: 90,
+
+      drone: {
+        hoverHeight: 7.0,
+        patrolSpeed: 10.0,
+        arriveRadius: 2.2,
+        maxTilt: 0.55
+      },
+
+      lidar: {
+        range: 28,
+        rays: 11,          // multi-ray fan for richer obstacle detection
+        fanAngle: 0.9,     // radians (approx 52 degrees)
+        showBeamsInFPV: true
+      },
+
+      cars: { count: 26 },
+      trees: { count: 80 },
+      birds: { count: 34 }
+    };
+
+    const CAMERA_MODE = {
+      CITY: 1,
+      CHASE: 2,
+      FPV: 3
+    };
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // UTILS
+    // ─────────────────────────────────────────────────────────────────────────
+    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    const lerp  = (a, b, t) => a * (1 - t) + b * t;
+    const rand  = (a, b) => Math.random() * (b - a) + a;
+    const randi = (a, b) => Math.floor(rand(a, b + 1));
+
+    const fmt3 = (v) => `${v.x.toFixed(1)},${v.y.toFixed(1)},${v.z.toFixed(1)}`;
+
+    function smoothDampVec3(current, target, lambda, dt) {
+      // critically damped-ish exponential smoothing
+      const t = 1 - Math.exp(-lambda * dt);
+      current.lerp(target, t);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // HUD + REPORT
+    // ─────────────────────────────────────────────────────────────────────────
+    class HUD {
+      constructor() {
+        this.elAlt = document.getElementById('ui-alt');
+        this.elSpd = document.getElementById('ui-spd');
+        this.elStatus = document.getElementById('ui-status');
+        this.elCam = document.getElementById('ui-cam');
+        this.elLidar = document.getElementById('ui-lidar');
+        this.elObs = document.getElementById('ui-obs');
+
+        this.rMode = document.getElementById('ui-report-mode');
+        this.rClock = document.getElementById('r-clock');
+        this.rLog = document.getElementById('r-log');
+
+        this.rState = document.getElementById('r-state');
+        this.rAction = document.getElementById('r-action');
+        this.rPos = document.getElementById('r-pos');
+        this.rTgt = document.getElementById('r-tgt');
+        this.rYPR = document.getElementById('r-ypr');
+        this.rTD = document.getElementById('r-td');
+        this.rOD = document.getElementById('r-od');
+        this.rEnt = document.getElementById('r-ent');
+
+        this.lines = [];
+        this.maxLines = 10;
+
+        this.log("Boot sequence started.");
+      }
+
+      setMode(mode) {
+        if (mode === CAMERA_MODE.CITY) {
+          this.elCam.textContent = "CITY";
+          this.rMode.textContent = "MODE 1 • CITY OVERVIEW";
+        } else if (mode === CAMERA_MODE.CHASE) {
+          this.elCam.textContent = "CHASE";
+          this.rMode.textContent = "MODE 2 • DRONE CHASE";
+        } else {
+          this.elCam.textContent = "FPV";
+          this.rMode.textContent = "MODE 3 • INTERNAL FPV";
+        }
+      }
+
+      log(msg, type = "info") {
+        const time = new Date().toLocaleTimeString([], { hour12: false });
+        const line = { time, msg, type };
+        this.lines.unshift(line);
+        this.lines = this.lines.slice(0, this.maxLines);
+
+        this.rLog.innerHTML = this.lines.map(l =>
+          `<div class="log-line ${l.type === "alert" ? "alert" : ""}">[${l.time}] ${l.msg}</div>`
+        ).join("");
+      }
+
+      update({ dt, time, camMode, droneData, entityStats }) {
+        this.rClock.textContent = `t+${time.toFixed(1)}s`;
+
+        this.elAlt.textContent = droneData.alt.toFixed(1);
+        this.elSpd.textContent = droneData.speed.toFixed(1);
+        this.elLidar.textContent = (droneData.lidarMinDist != null) ? droneData.lidarMinDist.toFixed(1) : "--";
+
+        const statusEl = this.elStatus;
+        const blocked = droneData.blocked;
+
+        if (blocked) {
+          statusEl.classList.add("alert");
+          statusEl.textContent = (camMode === CAMERA_MODE.FPV)
+            ? "FPV: OBSTACLE — LIVE AVOIDANCE"
+            : "OBSTACLE DETECTED — REROUTING";
+          this.elObs.textContent = "DETECTED";
+          this.elObs.style.color = "var(--alert)";
+        } else {
+          statusEl.classList.remove("alert");
+          statusEl.textContent = droneData.state.replaceAll("_", " ");
+          this.elObs.textContent = "CLEAR";
+          this.elObs.style.color = "var(--hud-muted)";
+        }
+
+        // report grid
+        this.rState.textContent = droneData.state;
+        this.rState.className = blocked ? "warn" : "ok";
+        this.rAction.textContent = droneData.action || "—";
+
+        this.rPos.textContent = fmt3(droneData.pos);
+        this.rTgt.textContent = fmt3(droneData.target);
+        this.rYPR.textContent = `${THREE.MathUtils.radToDeg(droneData.yaw).toFixed(0)}/` +
+                                `${THREE.MathUtils.radToDeg(droneData.pitch).toFixed(0)}/` +
+                                `${THREE.MathUtils.radToDeg(droneData.roll).toFixed(0)}`;
+        this.rTD.textContent = `${droneData.targetDist.toFixed(1)}m`;
+        this.rOD.textContent = (droneData.obstacleDistFinite) ? `${droneData.obstacleDist.toFixed(1)}m` : "--";
+
+        this.rEnt.textContent = `Cars: ${entityStats.cars} • Trees: ${entityStats.trees} • Birds: ${entityStats.birds}`;
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // LIDAR (multi-ray fan + optional visual beams)
+    // ─────────────────────────────────────────────────────────────────────────
+    class Lidar {
+      constructor(scene) {
+        this.raycaster = new THREE.Raycaster();
+        this.dirs = [];
+        this.tmpDir = new THREE.Vector3();
+        this.tmpOrigin = new THREE.Vector3();
+
+        const rays = CONFIG.lidar.rays;
+        const half = (rays - 1) / 2;
+        for (let i = 0; i < rays; i++) {
+          const t = (i - half) / half; // [-1..1]
+          const yaw = t * (CONFIG.lidar.fanAngle * 0.5);
+          const dir = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0,1,0), yaw).normalize();
+          this.dirs.push(dir);
+        }
+
+        // beam visualization (LineSegments) — updated per frame
+        const positions = new Float32Array(rays * 2 * 3);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+        const mat = new THREE.LineBasicMaterial({
+          color: 0x1557ff,
+          transparent: true,
+          opacity: 0.35
+        });
+
+        this.beams = new THREE.LineSegments(geo, mat);
+        this.beams.frustumCulled = false;
+        this.beams.visible = false;
+        scene.add(this.beams);
+      }
+
+      scan(origin, yaw, obstacles, maxRange) {
+        let minDist = Infinity;
+        let frontDist = Infinity;
+        let bestHit = null;
+
+        const positions = this.beams.geometry.attributes.position.array;
+
+        for (let i = 0; i < this.dirs.length; i++) {
+          // local dir -> world dir (only yaw for lidar fan)
+          this.tmpDir.copy(this.dirs[i]).applyAxisAngle(new THREE.Vector3(0,1,0), yaw).normalize();
+
+          this.raycaster.set(origin, this.tmpDir);
+          this.raycaster.far = maxRange;
+
+          const hits = this.raycaster.intersectObjects(obstacles, true);
+          const hit = hits.length ? hits[0] : null;
+
+          const dist = hit ? hit.distance : maxRange;
+          if (dist < minDist) {
+            minDist = dist;
+            bestHit = hit;
+          }
+
+          // the middle ray = "front"
+          if (i === Math.floor(this.dirs.length / 2)) {
+            frontDist = dist;
+          }
+
+          // update beam segment (origin -> end)
+          const a = i * 6;
+          positions[a + 0] = origin.x;
+          positions[a + 1] = origin.y;
+          positions[a + 2] = origin.z;
+
+          const end = hit ? hit.point : origin.clone().add(this.tmpDir.clone().multiplyScalar(maxRange));
+          positions[a + 3] = end.x;
+          positions[a + 4] = end.y;
+          positions[a + 5] = end.z;
+        }
+
+        this.beams.geometry.attributes.position.needsUpdate = true;
+
+        return {
+          minDist: Number.isFinite(minDist) ? minDist : null,
+          frontDist: Number.isFinite(frontDist) ? frontDist : null,
+          bestHit
+        };
+      }
+
+      setVisible(v) {
+        this.beams.visible = v;
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // ENTITIES
+    // ─────────────────────────────────────────────────────────────────────────
+    class TreeSystem {
+      constructor(scene) {
+        this.groups = [];
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b3f1e, roughness: 0.95 });
+        const leafColors = [0x1f8a2a, 0x2ea44f, 0x0f6a1d, 0x2b7a2b, 0x2f9b45];
+
+        for (let i = 0; i < CONFIG.trees.count; i++) {
+          let x, z;
+          do {
+            x = rand(-CONFIG.cityRadius, CONFIG.cityRadius);
+            z = rand(-CONFIG.cityRadius, CONFIG.cityRadius);
+          } while (Math.abs(x) < 12 && Math.abs(z) < 12);
+
+          const g = new THREE.Group();
+          const h = rand(4.0, 10.0);
+          const leafMat = new THREE.MeshStandardMaterial({ color: leafColors[randi(0, leafColors.length - 1)], roughness: 0.95 });
+
+          // trunk
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.28, h * 0.5, 8), trunkMat);
+          trunk.position.y = h * 0.25;
+          trunk.castShadow = true;
+          trunk.receiveShadow = true;
+          g.add(trunk);
+
+          // foliage (3 stacked cones + top sphere)
+          for (let t = 0; t < 3; t++) {
+            const cone = new THREE.Mesh(
+              new THREE.ConeGeometry(h * 0.25 * (1 - t * 0.12), h * 0.42, 10),
+              leafMat
+            );
+            cone.position.y = h * 0.52 + t * h * 0.18;
+            cone.castShadow = true;
+            g.add(cone);
+          }
+          const crown = new THREE.Mesh(new THREE.SphereGeometry(h * 0.12, 10, 8), leafMat);
+          crown.position.y = h * 1.05;
+          crown.castShadow = true;
+          g.add(crown);
+
+          g.position.set(x, 0, z);
+          g.rotation.y = rand(0, Math.PI * 2);
+          scene.add(g);
+          this.groups.push(g);
+        }
+      }
+
+      colliders() { return this.groups; }
+      count() { return this.groups.length; }
+    }
+
+    class CarSystem {
+      constructor(scene) {
+        this.cars = [];
+        this.groups = [];
+
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.9 });
+        const hubMat   = new THREE.MeshStandardMaterial({ color: 0xbdbdbd, metalness: 0.9, roughness: 0.25 });
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x6aa7e8, transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.4 });
+
+        const palette  = [0xd62828, 0x1d4ed8, 0xf59e0b, 0x16a34a, 0xffffff, 0x0f172a, 0x9333ea, 0x9ca3af];
+
+        const lane = 2.0;
+        const roadHalf = 3.7;
+        const loop = CONFIG.cityRadius + 20;
+
+        for (let i = 0; i < CONFIG.cars.count; i++) {
+          const car = new THREE.Group();
+          const bodyMat = new THREE.MeshStandardMaterial({ color: palette[randi(0, palette.length - 1)], roughness: 0.25, metalness: 0.8 });
+
+          // chassis
+          const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 1.08), bodyMat);
+          body.position.y = 0.45;
+          body.castShadow = true;
+          car.add(body);
+
+          // cabin
+          const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.45, 0.95), bodyMat);
+          cabin.position.set(-0.1, 0.95, 0);
+          cabin.castShadow = true;
+          car.add(cabin);
+
+          // glass
+          const front = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.35, 0.86), glassMat);
+          front.position.set(0.58, 0.98, 0);
+          car.add(front);
+          const rear = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.35, 0.86), glassMat);
+          rear.position.set(-0.78, 0.98, 0);
+          car.add(rear);
+
+          const left = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.33, 0.05), glassMat);
+          left.position.set(-0.1, 0.98, 0.51);
+          car.add(left);
+          const right = left.clone();
+          right.position.z = -0.51;
+          car.add(right);
+
+          // wheels
+          const wheelOffsets = [{x:0.78,z:0.58},{x:0.78,z:-0.58},{x:-0.78,z:0.58},{x:-0.78,z:-0.58}];
+          const wheelGroups = [];
+          for (const w of wheelOffsets) {
+            const wg = new THREE.Group();
+            const tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.2, 14), wheelMat);
+            tyre.rotation.z = Math.PI/2;
+            wg.add(tyre);
+            const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.22, 10), hubMat);
+            hub.rotation.z = Math.PI/2;
+            wg.add(hub);
+            wg.position.set(w.x, 0.27, w.z);
+            car.add(wg);
+            wheelGroups.push(wg);
+          }
+
+          // lights
+          const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffdd });
+          const tlMat = new THREE.MeshBasicMaterial({ color: 0xff2233 });
+          for (const z of [-0.28, 0.28]) {
+            const hl = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.20), hlMat);
+            hl.position.set(1.10, 0.42, z);
+            car.add(hl);
+            const tl = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.20), tlMat);
+            tl.position.set(-1.10, 0.42, z);
+            car.add(tl);
+          }
+
+          // route assignment: half on X-road, half on Z-road
+          const useX = i < Math.floor(CONFIG.cars.count / 2);
+          const dir = Math.random() > 0.5 ? 1 : -1;
+          const laneOffset = (dir > 0) ? -lane : lane;
+
+          if (useX) {
+            car.position.set(rand(-loop, loop), 0.27, laneOffset);
+            car.rotation.y = (dir > 0) ? 0 : Math.PI;
+          } else {
+            car.position.set(laneOffset, 0.27, rand(-loop, loop));
+            car.rotation.y = (dir > 0) ? Math.PI/2 : -Math.PI/2;
+          }
+
+          car.castShadow = true;
+          scene.add(car);
+
+          this.cars.push({ mesh: car, useX, dir, speed: rand(6.0, 18.0), wheelGroups, loop });
+          this.groups.push(car);
+        }
+      }
+
+      update(dt) {
+        for (const c of this.cars) {
+          const d = c.speed * dt * c.dir;
+          if (c.useX) {
+            c.mesh.position.x += d;
+            if (c.mesh.position.x >  c.loop) c.mesh.position.x = -c.loop;
+            if (c.mesh.position.x < -c.loop) c.mesh.position.x =  c.loop;
+          } else {
+            c.mesh.position.z += d;
+            if (c.mesh.position.z >  c.loop) c.mesh.position.z = -c.loop;
+            if (c.mesh.position.z < -c.loop) c.mesh.position.z =  c.loop;
+          }
+          for (const wg of c.wheelGroups) {
+            // spin around local X after z-rotation; looks decent as an approximation
+            wg.children[0].rotation.x += c.speed * dt * 2.6;
+            wg.children[1].rotation.x += c.speed * dt * 2.6;
+          }
+        }
+      }
+
+      colliders() { return this.groups; }
+      count() { return this.groups.length; }
+    }
+
+    class BirdSystem {
+      constructor(scene) {
+        this.birds = [];
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.85 });
+        const wingMat = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.8, side: THREE.DoubleSide });
+
+        for (let i = 0; i < CONFIG.birds.count; i++) {
+          const g = new THREE.Group();
+
+          const bodyGeo = new THREE.SphereGeometry(0.1, 9, 6);
+          bodyGeo.scale(2.1, 0.65, 0.65);
+          g.add(new THREE.Mesh(bodyGeo, bodyMat));
+
+          const beak = new THREE.Mesh(
+            new THREE.ConeGeometry(0.025, 0.14, 5),
+            new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.65 })
+          );
+          beak.rotation.z = -Math.PI/2;
+          beak.position.set(0.25, 0, 0);
+          g.add(beak);
+
+          const tail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.12), wingMat);
+          tail.position.set(-0.22, 0, 0);
+          g.add(tail);
+
+          const mkWing = (side) => {
+            const pivot = new THREE.Group();
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.02, 0.16), wingMat);
+            blade.position.set(side * 0.26, 0, 0);
+            pivot.add(blade);
+            g.add(pivot);
+            return pivot;
+          };
+
+          const left = mkWing(-1);
+          const right = mkWing(1);
+
+          g.position.set(rand(-80, 80), rand(18, 48), rand(-80, 80));
+          scene.add(g);
+
+          this.birds.push({
+            mesh: g, left, right,
+            yaw: rand(0, Math.PI * 2),
+            speed: rand(3.5, 9.0),
+            turnRate: rand(0.02, 0.08) * (Math.random() > 0.5 ? 1 : -1),
+            baseH: rand(18, 48),
+            flapOff: rand(0, Math.PI * 2)
+          });
+        }
+      }
+
+      update(dt, time) {
+        for (const b of this.birds) {
+          b.yaw += b.turnRate * b.speed * dt;
+
+          b.mesh.position.x += Math.sin(b.yaw) * b.speed * dt;
+          b.mesh.position.z += Math.cos(b.yaw) * b.speed * dt;
+          b.mesh.position.y = b.baseH + Math.sin(time * 0.7 + b.flapOff) * 2.0;
+
+          // wrap
+          const L = 130;
+          if (b.mesh.position.x >  L) b.mesh.position.x = -L;
+          if (b.mesh.position.x < -L) b.mesh.position.x =  L;
+          if (b.mesh.position.z >  L) b.mesh.position.z = -L;
+          if (b.mesh.position.z < -L) b.mesh.position.z =  L;
+
+          b.mesh.rotation.y = -b.yaw + Math.PI * 0.5;
+
+          const flap = Math.sin(time * 8.0 + b.flapOff) * 0.55;
+          b.left.rotation.z = flap;
+          b.right.rotation.z = -flap;
+        }
+      }
+
+      count() { return this.birds.length; }
+    }
+
+    class CloudSystem {
+      constructor(scene) {
+        this.clouds = [];
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 1.0,
+          transparent: true,
+          opacity: 0.9
+        });
+
+        for (let i = 0; i < 16; i++) {
+          const g = new THREE.Group();
+          const blobs = randi(4, 8);
+          for (let b = 0; b < blobs; b++) {
+            const s = rand(2.5, 5.2);
+            const blob = new THREE.Mesh(new THREE.SphereGeometry(s, 10, 7), mat);
+            blob.position.set(rand(-7, 7), rand(-1.2, 2.2), rand(-2.5, 2.5));
+            g.add(blob);
+          }
+          g.position.set(rand(-160, 160), rand(28, 62), rand(-160, 160));
+          scene.add(g);
+          this.clouds.push({ mesh: g, speed: rand(0.6, 2.4) });
+        }
+      }
+
+      update(dt) {
+        for (const c of this.clouds) {
+          c.mesh.position.x += c.speed * dt;
+          if (c.mesh.position.x > 175) c.mesh.position.x = -175;
+        }
+      }
+    }
+
+    class PollenSystem {
+      constructor(scene) {
+        const count = 650;
+        const geo = new THREE.BufferGeometry();
+        const pos = new Float32Array(count * 3);
+
+        for (let i = 0; i < count; i++) {
+          pos[i*3+0] = (Math.random() - 0.5) * 140;
+          pos[i*3+1] = Math.random() * 26;
+          pos[i*3+2] = (Math.random() - 0.5) * 140;
+        }
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+
+        const mat = new THREE.PointsMaterial({
+          color: 0xffe36e,
+          size: 0.08,
+          transparent: true,
+          opacity: 0.55,
+          blending: THREE.AdditiveBlending,
+          sizeAttenuation: true
+        });
+
+        this.points = new THREE.Points(geo, mat);
+        scene.add(this.points);
+      }
+
+      update(time, followPos) {
+        this.points.position.x = lerp(this.points.position.x, followPos.x, 0.004);
+        this.points.position.z = lerp(this.points.position.z, followPos.z, 0.004);
+        this.points.rotation.y = time * 0.02;
+        this.points.material.opacity = 0.38 + Math.sin(time * 0.8) * 0.12;
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // DRONE (FSM + PD-ish steering + obstacle avoidance)
+    // ─────────────────────────────────────────────────────────────────────────
+    class Drone {
+      constructor(scene, lidar) {
+        this.scene = scene;
+        this.lidar = lidar;
+
+        this.mesh = new THREE.Group();
+        this.props = [];
+
+        this.pos = new THREE.Vector3(0, 0, 0);
+        this.vel = new THREE.Vector3(0, 0, 0);
+        this.acc = new THREE.Vector3(0, 0, 0);
+
+        this.target = new THREE.Vector3(0, CONFIG.drone.hoverHeight, 0);
+
+        this.yaw = 0;
+        this.pitch = 0;
+        this.roll = 0;
+
+        this.state = "INITIALIZING";
+        this.stateTime = 0;
+        this.avoidDir = 1;
+
+        this.lastBlocked = false;
+
+        this._build();
+        scene.add(this.mesh);
+      }
+
+      _build() {
+        // brighter, real-world-ish drone materials
+        const whitePBR = new THREE.MeshStandardMaterial({ color: 0xf9fafb, roughness: 0.35, metalness: 0.75 });
+        const darkPBR  = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.65, metalness: 0.25 });
+        const ledBlue  = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x1557ff, emissiveIntensity: 3.2 });
+        const ledRed   = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff2244, emissiveIntensity: 2.2 });
+        const propMat  = new THREE.MeshPhysicalMaterial({ color: 0x111111, transmission: 0.55, opacity: 0.45, transparent: true, roughness: 0.18 });
+
+        // body
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.16, 0.46), whitePBR);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        this.mesh.add(body);
+
+        // dome
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.18, 32, 16, 0, Math.PI*2, 0, Math.PI/2), whitePBR);
+        dome.position.y = 0.08;
+        dome.scale.set(1, 0.65, 1.6);
+        dome.castShadow = true;
+        this.mesh.add(dome);
+
+        // sensor bar (front)
+        const sensor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.02), ledBlue);
+        sensor.position.set(0, 0.01, 0.24);
+        this.mesh.add(sensor);
+
+        // camera "gimbal" detail
+        const gimbal = new THREE.Group();
+        const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.10, 0.12), darkPBR);
+        camBody.castShadow = true;
+        gimbal.add(camBody);
+
+        const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 14), new THREE.MeshStandardMaterial({
+          color: 0x111111, roughness: 0.2, metalness: 0.9
+        }));
+        lens.rotation.x = Math.PI / 2;
+        lens.position.set(0, 0, 0.08);
+        gimbal.add(lens);
+
+        gimbal.position.set(0, -0.06, 0.14);
+        this.mesh.add(gimbal);
+
+        // nav lights
+        const nav = new THREE.PointLight(0x2aa8ff, 1.6, 7);
+        nav.position.set(0, -0.2, 0.0);
+        this.mesh.add(nav);
+
+        const tailLED = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.02), ledRed);
+        tailLED.position.set(0, 0.02, -0.24);
+        this.mesh.add(tailLED);
+
+        // arms + motors + props
+        const armPositions = [
+          {x:-0.65,z: 0.65, d: 1}, {x: 0.65,z: 0.65, d:-1},
+          {x:-0.65,z:-0.65, d:-1}, {x: 0.65,z:-0.65, d: 1}
+        ];
+
+        for (const p of armPositions) {
+          const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.45, 10), darkPBR);
+          arm.rotation.x = Math.PI/2;
+          arm.rotation.z = Math.atan2(p.x, p.z);
+          arm.position.y = 0.02;
+          arm.castShadow = true;
+          this.mesh.add(arm);
+
+          const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.13, 16), darkPBR);
+          motor.position.set(p.x, 0.09, p.z);
+          motor.castShadow = true;
+          this.mesh.add(motor);
+
+          const pg = new THREE.Group();
+          pg.position.set(p.x, 0.16, p.z);
+
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.01, 0.06), propMat);
+          pg.add(blade);
+
+          const disc = new THREE.Mesh(
+            new THREE.CircleGeometry(0.50, 34),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.06, side: THREE.DoubleSide })
+          );
+          disc.rotation.x = -Math.PI/2;
+          pg.add(disc);
+
+          this.mesh.add(pg);
+          this.props.push({ mesh: pg, dir: p.d });
+        }
+      }
+
+      _pickTarget() {
+        const r = CONFIG.cityRadius - 12;
+        this.target.set(
+          rand(-r, r),
+          CONFIG.drone.hoverHeight + rand(-1.5, 3.5),
+          rand(-r, r)
+        );
+      }
+
+      _setState(s) {
+        if (this.state !== s) {
+          this.state = s;
+          this.stateTime = 0;
+          return true;
+        }
+        return false;
+      }
+
+      update(dt, time, obstacles) {
+        this.stateTime += dt;
+
+        // Lidar origin slightly above drone body
+        const lidarOrigin = this.pos.clone().add(new THREE.Vector3(0, 0.35, 0));
+        const scan = this.lidar.scan(lidarOrigin, this.yaw, obstacles, CONFIG.lidar.range);
+        const obstacleDist = scan.frontDist ?? Infinity;
+        const blocked = (obstacleDist < CONFIG.lidar.range * 0.55); // "blocked" threshold
+
+        let event = null;
+        let action = null;
+
+        // event: obstacle appearance/disappearance
+        if (blocked && !this.lastBlocked) {
+          event = "Obstacle detected (front lidar) → switching to avoidance.";
+        }
+        if (!blocked && this.lastBlocked) {
+          event = "Path clear → resuming patrol.";
+        }
+        this.lastBlocked = blocked;
+
+        // FSM
+        if (this.state === "INITIALIZING") {
+          action = "Boot + sensor warmup";
+          if (this.stateTime > 1.7) {
+            this._setState("TAKEOFF");
+            this.target.set(0, CONFIG.drone.hoverHeight, 0);
+            event = event || "Takeoff initiated.";
+          }
+        }
+        else if (this.state === "TAKEOFF") {
+          action = "Ascend to hover altitude";
+          if (Math.abs(this.pos.y - CONFIG.drone.hoverHeight) < 0.5) {
+            this._setState("HOVER");
+            event = event || "Hover reached.";
+          }
+        }
+        else if (this.state === "HOVER") {
+          action = "Stabilize hover";
+          if (this.stateTime > 1.2) {
+            this._setState("PATROL");
+            this._pickTarget();
+            event = event || "Autonomous patrol route set.";
+          }
+        }
+        else if (this.state === "PATROL") {
+          action = "Patrol to waypoint";
+          const distToTarget = this.pos.distanceTo(this.target);
+
+          if (blocked) {
+            this._setState("OBSTACLE_AVOID");
+            this.avoidDir = Math.random() > 0.5 ? 1 : -1;
+            this.target.copy(this.pos); // brake
+          } else if (distToTarget < CONFIG.drone.arriveRadius) {
+            this._setState("HOVER");
+            event = event || "Waypoint reached → hover.";
+          } else {
+            // turn towards target
+            const dir = this.target.clone().sub(this.pos).normalize();
+            const targetYaw = Math.atan2(dir.x, dir.z);
+            let dYaw = targetYaw - this.yaw;
+            while (dYaw >  Math.PI) dYaw -= Math.PI * 2;
+            while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+            this.yaw += dYaw * dt * 2.2;
+          }
+        }
+        else if (this.state === "OBSTACLE_AVOID") {
+          action = "Avoid obstacle + search opening";
+          // brake a bit
+          this.vel.multiplyScalar(0.90);
+          // rotate until rays open
+          this.yaw += this.avoidDir * 2.7 * dt;
+
+          // If clearance improves, push forward
+          if (!blocked && obstacleDist > (CONFIG.lidar.range * 0.85)) {
+            this._setState("PATROL");
+            const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0,1,0), this.yaw);
+            const jump = fwd.multiplyScalar(42);
+            this.target.copy(this.pos).add(jump);
+            this.target.x = clamp(this.target.x, -CONFIG.cityRadius, CONFIG.cityRadius);
+            this.target.z = clamp(this.target.z, -CONFIG.cityRadius, CONFIG.cityRadius);
+            event = event || "Avoidance complete → new forward waypoint.";
+          }
+        }
+
+        // steering (PD-ish) towards target
+        const err = this.target.clone().sub(this.pos);
+        const dist = err.length();
+        let desiredVel = new THREE.Vector3();
+
+        if (dist > 0.001) {
+          const speed = (this.state === "PATROL") ? CONFIG.drone.patrolSpeed : 2.6;
+          desiredVel.copy(err).normalize().multiplyScalar(speed);
+          if (dist < 1.0) desiredVel.multiplyScalar(dist); // slow near target
+        }
+
+        const steering = desiredVel.sub(this.vel);
+        this.acc.add(steering.multiplyScalar(2.2));
+
+        // hover bob + micro turbulence
+        this.acc.y += Math.sin(time * 2.2) * 0.45 + Math.sin(time * 0.9) * 0.12;
+
+        // integrate
+        this.vel.add(this.acc.clone().multiplyScalar(dt));
+        this.vel.multiplyScalar(0.965); // drag
+        this.pos.add(this.vel.clone().multiplyScalar(dt));
+        this.acc.set(0,0,0);
+
+        // ground constraint
+        if (this.pos.y < 0.25) {
+          this.pos.y = 0.25;
+          this.vel.y = 0;
+        }
+
+        // tilt based on local velocity
+        const localVel = this.vel.clone().applyAxisAngle(new THREE.Vector3(0,1,0), -this.yaw);
+        const tPitch = clamp(localVel.z * 0.045, -CONFIG.drone.maxTilt, CONFIG.drone.maxTilt);
+        const tRoll  = clamp(-localVel.x * 0.045, -CONFIG.drone.maxTilt, CONFIG.drone.maxTilt);
+        this.pitch = lerp(this.pitch, tPitch, dt * 5.0);
+        this.roll  = lerp(this.roll,  tRoll, dt * 5.0);
+
+        // apply transforms
+        this.mesh.position.copy(this.pos);
+        this.mesh.rotation.order = "YXZ";
+        this.mesh.rotation.y = this.yaw;
+        this.mesh.rotation.x = this.pitch;
+        this.mesh.rotation.z = this.roll;
+
+        // prop spin
+        const spin = (this.state === "INITIALIZING") ? 0 : (36 + this.vel.length() * 2.1);
+        for (const p of this.props) p.mesh.rotation.y += spin * dt * p.dir;
+
+        return {
+          speed: this.vel.length(),
+          alt: this.pos.y,
+          state: this.state,
+          blocked,
+
+          lidarMinDist: scan.minDist,
+          obstacleDist: obstacleDist,
+          obstacleDistFinite: Number.isFinite(obstacleDist) && obstacleDist < 9999,
+
+          pos: this.pos.clone(),
+          target: this.target.clone(),
+          targetDist: this.pos.distanceTo(this.target),
+
+          yaw: this.yaw,
+          pitch: this.pitch,
+          roll: this.roll,
+
+          event,
+          action
+        };
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // WORLD / CITY
+    // ─────────────────────────────────────────────────────────────────────────
+    class City {
+      constructor(scene) {
+        this.scene = scene;
+        this.colliders = [];
+        this.stats = { buildings: 0 };
+
+        this._groundAndRoads();
+        this._buildings();
+        this._streetFurniture();
+      }
+
+      _groundAndRoads() {
+        // ground
+        const size = CONFIG.worldSize;
+        const geo = new THREE.PlaneGeometry(size, size, CONFIG.groundSegments, CONFIG.groundSegments);
+
+        // gentle displacement for realism
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          const y = pos.getY(i);
+          const h = Math.sin(x * 0.045) * Math.cos(y * 0.045) * 1.1 + Math.sin(x * 0.012) * 0.6;
+          pos.setZ(i, h);
+        }
+        geo.computeVertexNormals();
+
+        const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+          color: 0x4a8c3f,
+          roughness: 0.98,
+          metalness: 0.02
+        }));
+        ground.rotation.x = -Math.PI/2;
+        ground.receiveShadow = true;
+        this.scene.add(ground);
+
+        // roads
+        const roadMat = new THREE.MeshStandardMaterial({ color: 0x474747, roughness: 0.9, metalness: 0.02 });
+        const walkMat = new THREE.MeshStandardMaterial({ color: 0xa58f7a, roughness: 0.95, metalness: 0.01 });
+
+        const addPlane = (w, h, y, x, z, mat) => {
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+          m.rotation.x = -Math.PI/2;
+          m.position.set(x, y, z);
+          m.receiveShadow = true;
+          this.scene.add(m);
+        };
+
+        addPlane(size, 7.8, 0.05, 0, 0, roadMat);
+        addPlane(7.8, size, 0.05, 0, 0, roadMat);
+
+        [-4.6, 4.6].forEach(o => {
+          addPlane(size, 1.6, 0.06, 0, o, walkMat);
+          addPlane(1.6, size, 0.06, o, 0, walkMat);
+        });
+
+        // lane markings
+        const markMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        for (let i = -14; i <= 14; i++) {
+          if (Math.abs(i * 11) < 6) continue;
+          const mx = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.22), markMat);
+          mx.rotation.x = -Math.PI/2;
+          mx.position.set(i * 11, 0.085, 0);
+          this.scene.add(mx);
+
+          const mz = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 4.2), markMat);
+          mz.rotation.x = -Math.PI/2;
+          mz.position.set(0, 0.085, i * 11);
+          this.scene.add(mz);
+        }
+
+        // subtle grid overlay (sim vibe)
+        const grid = new THREE.GridHelper(size, 70, 0x3e7a3e, 0x2f5f2f);
+        grid.position.y = 0.14;
+        grid.material.opacity = 0.04;
+        grid.material.transparent = true;
+        this.scene.add(grid);
+      }
+
+      _buildings() {
+        const bPalette = [0xf1e6d6, 0xe4d2b6, 0xdcc6a2, 0xf5efe7, 0xe8dcc8, 0xd7c3a1];
+        const rPalette = [0x9a3d2e, 0x7a3a2a, 0xb45309, 0x8b3a28, 0x6b2f24];
+        const winMat = new THREE.MeshBasicMaterial({ color: 0x90b6e6 });
+
+        for (let i = 0; i < 60; i++) {
+          const h = rand(4, 24);
+          const w = rand(2.5, 9);
+          const d = rand(2.5, 9);
+
+          let x, z;
+          do {
+            x = rand(-CONFIG.cityRadius, CONFIG.cityRadius);
+            z = rand(-CONFIG.cityRadius, CONFIG.cityRadius);
+          } while (Math.abs(x) < 12 && Math.abs(z) < 12);
+
+          const mat = new THREE.MeshStandardMaterial({ color: bPalette[randi(0,bPalette.length-1)], roughness: 0.75, metalness: 0.05 });
+          const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+          b.position.set(x, h/2, z);
+          b.castShadow = true;
+          b.receiveShadow = true;
+          this.scene.add(b);
+          this.colliders.push(b);
+          this.stats.buildings++;
+
+          // roof slab
+          const roofMat = new THREE.MeshStandardMaterial({ color: rPalette[randi(0,rPalette.length-1)], roughness: 0.65, metalness: 0.05 });
+          const roof = new THREE.Mesh(new THREE.BoxGeometry(w+0.12, 0.28, d+0.12), roofMat);
+          roof.position.set(x, h + 0.14, z);
+          roof.castShadow = true;
+          this.scene.add(roof);
+
+          // windows (simple)
+          const floors = Math.floor(h / 2.4);
+          for (let f = 1; f < floors; f++) {
+            for (let s = 0; s < 2; s++) {
+              const wn = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.68), winMat);
+              const side = s === 0 ? w/2 + 0.01 : -w/2 - 0.01;
+              wn.position.set(side, f*2.4 - h/2 + 1.2, (Math.random()-0.5)*d*0.65);
+              wn.rotation.y = (s === 0) ? Math.PI/2 : -Math.PI/2;
+              b.add(wn);
+            }
+          }
+        }
+      }
+
+      _streetFurniture() {
+        // street lights + a couple of signs (extra detail)
+        const poleMat = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, metalness: 0.8, roughness: 0.35 });
+        const signMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.3, roughness: 0.6 });
+        const signInk = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+        const mkLamp = (x, z) => {
+          const g = new THREE.Group();
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, 4.8, 10), poleMat);
+          pole.position.y = 2.4;
+          pole.castShadow = true;
+          g.add(pole);
+
+          const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.25, 10), poleMat);
+          arm.rotation.z = Math.PI/2;
+          arm.position.set(0.62, 4.8, 0);
+          arm.castShadow = true;
+          g.add(arm);
+
+          const bulb = new THREE.PointLight(0xfff3c4, 0.6, 8, 2);
+          bulb.position.set(1.25, 4.72, 0);
+          g.add(bulb);
+
+          g.position.set(x, 0, z);
+          this.scene.add(g);
+        };
+
+        for (let i = -9; i <= 9; i++) {
+          if (i === 0) continue;
+          mkLamp(i * 13,  5.2);
+          mkLamp(i * 13, -5.2);
+          mkLamp( 5.2, i * 13);
+          mkLamp(-5.2, i * 13);
+        }
+
+        // signs (2)
+        const mkSign = (x, z, rotY=0) => {
+          const g = new THREE.Group();
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,2.2,10), poleMat);
+          post.position.y = 1.1;
+          post.castShadow = true;
+          g.add(post);
+
+          const plate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.42, 0.03), signMat);
+          plate.position.set(0, 2.1, 0);
+          plate.castShadow = true;
+          g.add(plate);
+
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.06, 0.031), signInk);
+          stripe.position.set(0, 2.1, 0.01);
+          g.add(stripe);
+
+          g.position.set(x, 0, z);
+          g.rotation.y = rotY;
+          this.scene.add(g);
+        };
+
+        mkSign(10, 7.8, Math.PI/2);
+        mkSign(-10, -7.8, -Math.PI/2);
+      }
+
+      getColliders() { return this.colliders; }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // CAMERA RIG (3 modes)
+    // ─────────────────────────────────────────────────────────────────────────
+    class CameraRig {
+      constructor(renderer, drone, hud) {
+        this.renderer = renderer;
+        this.drone = drone;
+        this.hud = hud;
+
+        this.mode = CAMERA_MODE.CITY;
+
+        this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 650);
+        this.camera.position.set(0, 125, 0);
+        this.camera.lookAt(0, 0, 0);
+
+        this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+        this.controls.enableDamping = true;
+        this.controls.dampingFactor = 0.05;
+        this.controls.minDistance = 12;
+        this.controls.maxDistance = 290;
+        this.controls.maxPolarAngle = Math.PI / 2 - 0.03;
+
+        this.tmpPos = new THREE.Vector3();
+        this.tmpQuat = new THREE.Quaternion();
+        this.tmpVec = new THREE.Vector3();
+
+        this.targetFov = 60;
+        this.camShake = 0;
+
+        this._bindKeys();
+        this.hud.setMode(this.mode);
+      }
+
+      _bindKeys() {
+        window.addEventListener("keydown", (e) => {
+          if (e.key === "1") this.setMode(CAMERA_MODE.CITY);
+          if (e.key === "2") this.setMode(CAMERA_MODE.CHASE);
+          if (e.key === "3") this.setMode(CAMERA_MODE.FPV);
+        });
+      }
+
+      setMode(m) {
+        this.mode = m;
+
+        if (m === CAMERA_MODE.CITY) {
+          this.controls.enabled = true;
+          this.targetFov = 60;
+          this.camera.position.set(0, 125, 0);
+          this.camera.lookAt(0, 0, 0);
+          this.controls.target.set(0, 0, 0);
+          this.controls.update();
+        } else if (m === CAMERA_MODE.CHASE) {
+          this.controls.enabled = false;
+          this.targetFov = 62;
+        } else {
+          this.controls.enabled = false;
+          this.targetFov = 78; // wider FPV
+        }
+
+        this.hud.setMode(this.mode);
+      }
+
+      update(dt, time) {
+        // smooth FOV transition
+        this.camera.fov = lerp(this.camera.fov, this.targetFov, 1 - Math.exp(-6 * dt));
+        this.camera.updateProjectionMatrix();
+
+        if (this.mode === CAMERA_MODE.CITY) {
+          this.controls.enabled = true;
+          this.controls.update();
+          return;
+        }
+
+        this.controls.enabled = false;
+
+        const droneMesh = this.drone.mesh;
+        droneMesh.getWorldPosition(this.tmpPos);
+        droneMesh.getWorldQuaternion(this.tmpQuat);
+
+        // small cinematic shake (more in chase, less in FPV)
+        const shakeBase = (this.mode === CAMERA_MODE.CHASE) ? 0.02 : 0.008;
+        this.camShake = lerp(this.camShake, shakeBase + Math.sin(time * 1.7) * 0.004, 0.08);
+
+        const shake = new THREE.Vector3(
+          (Math.sin(time * 12.3) * 0.5 + Math.sin(time * 7.1)) * this.camShake,
+          (Math.sin(time * 9.2)  * 0.5) * this.camShake,
+          (Math.sin(time * 10.1) * 0.5) * this.camShake
+        );
+
+        if (this.mode === CAMERA_MODE.CHASE) {
+          // behind + above drone
+          const offset = new THREE.Vector3(0, 2.2, -6.2).applyQuaternion(this.tmpQuat);
+          const desired = this.tmpPos.clone().add(offset).add(shake);
+
+          smoothDampVec3(this.camera.position, desired, 10, dt);
+          this.camera.lookAt(this.tmpPos.clone().add(new THREE.Vector3(0, 0.6, 0)));
+        } else {
+          // internal FPV (nose)
+          const fp = new THREE.Vector3(0, 0.10, 0.38).applyQuaternion(this.tmpQuat);
+          const desired = this.tmpPos.clone().add(fp).add(shake.multiplyScalar(0.6));
+
+          smoothDampVec3(this.camera.position, desired, 18, dt);
+
+          const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.tmpQuat);
+          const lookAt = desired.clone().add(forward.multiplyScalar(12));
+          this.camera.lookAt(lookAt);
+        }
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // APP
+    // ─────────────────────────────────────────────────────────────────────────
+    class App {
+      constructor() {
+        this.hud = new HUD();
+
+        this.clock = new THREE.Clock();
+
+        this.scene = new THREE.Scene();
+        this.scene.fog = new THREE.FogExp2(0xbadff2, 0.0065);
+
+        this._initRenderer();
+        this._initSkyAndEnv();
+        this._initLights();
+
+        // world
+        this.city = new City(this.scene);
+        this.trees = new TreeSystem(this.scene);
+        this.cars  = new CarSystem(this.scene);
+        this.birds = new BirdSystem(this.scene);
+        this.clouds= new CloudSystem(this.scene);
+        this.pollen= new PollenSystem(this.scene);
+
+        this.lidar = new Lidar(this.scene);
+        this.drone = new Drone(this.scene, this.lidar);
+
+        // colliders for drone detection
+        this.obstacles = [];
+        this.obstacles.push(...this.city.getColliders());
+        this.obstacles.push(...this.trees.colliders());
+        this.obstacles.push(...this.cars.colliders());
+
+        this.camRig = new CameraRig(this.renderer, this.drone, this.hud);
+
+        // loader hide
+        setTimeout(() => {
+          const l = document.getElementById("loader");
+          l.style.opacity = 0;
+          setTimeout(() => l.remove(), 900);
+        }, 1600);
+
+        window.addEventListener("resize", () => this._onResize());
+        this._onResize();
+        this._animate();
+      }
+
+      _initRenderer() {
+        this.renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          powerPreference: "high-performance"
+        });
+
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        // modern color management
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.25;
+
+        // modern physically correct lights mode
+        this.renderer.useLegacyLights = false;
+
+        document.body.appendChild(this.renderer.domElement);
+      }
+
+      _initSkyAndEnv() {
+        // procedural sky
+        this.sky = new Sky();
+        this.sky.scale.setScalar(450);
+        this.scene.add(this.sky);
+
+        const u = this.sky.material.uniforms;
+        u['turbidity'].value = 7.5;
+        u['rayleigh'].value  = 2.2;
+        u['mieCoefficient'].value = 0.0045;
+        u['mieDirectionalG'].value = 0.83;
+
+        // sun position
+        this.sun = new THREE.Vector3();
+        const phi = THREE.MathUtils.degToRad(88); // elevation
+        const theta = THREE.MathUtils.degToRad(22); // azimuth
+        this.sun.setFromSphericalCoords(1, phi, theta);
+        u['sunPosition'].value.copy(this.sun);
+
+        // environment reflections (helps PBR look)
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        this.scene.environment = envTex;
+        pmrem.dispose();
+      }
+
+      _initLights() {
+        // hemisphere
+        this.scene.add(new THREE.HemisphereLight(0x9bd7ff, 0x3b7d3a, 1.25));
+
+        // sun directional
+        this.sunLight = new THREE.DirectionalLight(0xfff2d6, 4.2);
+        this.sunLight.position.set(75, 120, 55);
+        this.sunLight.castShadow = true;
+        this.sunLight.shadow.mapSize.set(CONFIG.shadowMapSize, CONFIG.shadowMapSize);
+        this.sunLight.shadow.camera.near = 1;
+        this.sunLight.shadow.camera.far = 380;
+        this.sunLight.shadow.bias = -0.00012;
+
+        const d = 165;
+        this.sunLight.shadow.camera.left = -d;
+        this.sunLight.shadow.camera.right = d;
+        this.sunLight.shadow.camera.top = d;
+        this.sunLight.shadow.camera.bottom = -d;
+
+        this.scene.add(this.sunLight);
+
+        // lens flare
+        const tl = new THREE.TextureLoader();
+        const f0 = tl.load("https://unpkg.com/three@0.160.0/examples/textures/lensflare/lensflare0.png");
+        const f3 = tl.load("https://unpkg.com/three@0.160.0/examples/textures/lensflare/lensflare3.png");
+        const lf = new Lensflare();
+        lf.addElement(new LensflareElement(f0, 900, 0));
+        lf.addElement(new LensflareElement(f3,  90, 0.6));
+        lf.addElement(new LensflareElement(f3, 110, 0.7));
+        lf.addElement(new LensflareElement(f3, 160, 0.9));
+        this.sunLight.add(lf);
+
+        // soft fill
+        const fill = new THREE.DirectionalLight(0xcfe8ff, 0.75);
+        fill.position.set(-55, 35, -40);
+        this.scene.add(fill);
+      }
+
+      _onResize() {
+        const cam = this.camRig.camera;
+        cam.aspect = window.innerWidth / window.innerHeight;
+        cam.updateProjectionMatrix();
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+
+      _animate() {
+        requestAnimationFrame(() => this._animate());
+
+        const dt = Math.min(this.clock.getDelta(), 0.1);
+        const time = this.clock.getElapsedTime();
+
+        // environment updates
+        this.cars.update(dt);
+        this.birds.update(dt, time);
+        this.clouds.update(dt);
+        this.pollen.update(time, this.drone.mesh.position);
+
+        // drone logic
+        const droneData = this.drone.update(dt, time, this.obstacles);
+
+        // lidar visualization only in FPV (optional)
+        const showBeams = (this.camRig.mode === CAMERA_MODE.FPV) && CONFIG.lidar.showBeamsInFPV;
+        this.lidar.setVisible(showBeams);
+
+        // camera update
+        this.camRig.update(dt, time);
+
+        // log events
+        if (droneData.event) {
+          const isAlert = droneData.blocked || droneData.state === "OBSTACLE_AVOID";
+          this.hud.log(droneData.event, isAlert ? "alert" : "info");
+        }
+
+        // hud update
+        this.hud.update({
+          dt, time,
+          camMode: this.camRig.mode,
+          droneData,
+          entityStats: {
+            cars: this.cars.count(),
+            trees: this.trees.count(),
+            birds: this.birds.count()
+          }
+        });
+
+        this.renderer.render(this.scene, this.camRig.camera);
+      }
+    }
+
+    // RUN
+    new App();
+  </script>
+</body>
+</html>
